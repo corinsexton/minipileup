@@ -514,6 +514,7 @@ int main(int argc, char *argv[])
 	int i, n, tid, beg, end;
 	int baseQ = 0, mapQ = 0, min_len = 0, min_support = 1, min_support_strand = 0, min_supp_len = 0;
 	int is_vcf = 0, var_only = 0, show_2strand = 0, trim_len = 0, del_as_allele = 0, proper_only = 0, dedup_overlap = 0, nthreads = 1;
+	int zero_alt_sites = 0; // -Z: also output sites with no ALT allele
 	int nsites = 0;
 	bed_site_t *sites = NULL;
 	double min_af = 0.0;
@@ -525,7 +526,7 @@ int main(int argc, char *argv[])
 	ketopt_t o = KETOPT_INIT;
 
 	// parse the command line
-	while ((n = ketopt(&o, argc, argv, 1, "r:q:Q:l:f:p:vcCS:s:b:x:T:ea:yVPt:D", 0)) >= 0) {
+	while ((n = ketopt(&o, argc, argv, 1, "r:q:Q:l:f:p:vcCS:s:b:x:T:ea:yVPt:DZ", 0)) >= 0) {
 		if (n == 'f') { fname = o.arg; fai = fai_load(fname); }
 		else if (n == 'b') { if (bed) bed_destroy(bed); bed = bed_read(o.arg); }
 		else if (n == 'x') { if (bed) bed_destroy(bed); bed = bed_read_vcf(o.arg); }
@@ -544,6 +545,7 @@ int main(int argc, char *argv[])
 		else if (n == 'p') min_af = atof(o.arg);
 		else if (n == 'P') proper_only = 1;
 		else if (n == 'D') dedup_overlap = 1;
+		else if (n == 'Z') zero_alt_sites = 1;
 		else if (n == 't') nthreads = atoi(o.arg);
 		else if (n == 'y') mapQ = 20, baseQ = 20, min_support = 5, min_support_strand = 2, is_vcf = var_only = show_2strand = 1;
 		else if (n == 'V') {
@@ -552,6 +554,10 @@ int main(int argc, char *argv[])
 		}
 	}
 	if (min_support < 1) min_support = 1;
+	// -Z turns off the variants-only filter that -c/-v/-y set, so a site whose reads all
+	// show the REF base is still written (VCF ALT '.', GT 0/0). Applied after parsing so
+	// the option order does not matter. Sites with no usable reads are still omitted.
+	if (zero_alt_sites) var_only = 0;
 	if (is_vcf && fai == 0) {
 		fprintf(stderr, "[E::%s] with option -c, the reference genome must be provided.\n", __func__);
 		return 1;
@@ -566,6 +572,7 @@ int main(int argc, char *argv[])
 		fprintf(stderr, "    -C           show count of each allele on both strands\n");
 		fprintf(stderr, "    -e           use '*' to mark deleted bases\n");
 		fprintf(stderr, "    -y           variant calling mode (-vcC -a2 -s5 -q30 -Q20)\n");
+		fprintf(stderr, "    -Z           also output sites with no ALT allele (overrides -v; ALT '.' in VCF)\n");
 		fprintf(stderr, "    -V           print version number\n");
 		fprintf(stderr, "  Alignment filter:\n");
 		fprintf(stderr, "    -r STR       region in format of 'ctg:start-end' [null]\n");
