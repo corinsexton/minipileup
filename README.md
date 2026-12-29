@@ -12,6 +12,8 @@ BED-based `-b` approach for SNP-centric workflows.
 **Overlap deduplication (`-D`):** For paired-end data, overlapping read pairs
 that span the same fragment are deduplicated so that each base is counted only
 once per fragment. Without this flag the overlapping portion is double-counted.
+Mates are matched within each input file only: reads from different input files
+are never deduplicated against each other, even when their positions match.
 
 **Site-level multithreading (`-t`):** The pileup over discrete target sites
 (`-x` or `-b`) can be split across multiple threads with `-t INT`. Because each

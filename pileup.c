@@ -99,8 +99,11 @@ static inline uint64_t pair_fingerprint(const bam_pileup1_t *p)
 	              : (uint64_t)(uint32_t)b << 32 | (uint32_t)a;
 }
 
-// Per-mate dedup record. -D groups reads by pair fingerprint (pos, mate_pos) and
-// chooses one mate per fragment to keep at each pileup column. Tiebreaks (in order):
+// Per-mate dedup record. -D groups reads by input file and pair fingerprint
+// (pos, mate_pos), and chooses one mate per fragment to keep at each pileup column.
+// The group key includes the input file (the high 32 bits of slot): reads from
+// different files are different molecules and must never be deduplicated against
+// each other, even when their fingerprints match. Tiebreaks (in order):
 //   1) prefer the mate that won't be discarded for an unrelated reason (is_skip)
 //   2) higher base quality
 //   3) ALT-supporting wins over REF-supporting
@@ -116,7 +119,9 @@ typedef struct {
 
 // Sort key for picking the winner within an fp run.
 // Lower is "more preferred" (sorts to front of run).
+#define fp_file(e) ((e).slot >> 32)
 #define fp_entry_lt(a, b) ( \
+	fp_file(a) != fp_file(b) ? fp_file(a) < fp_file(b) : \
 	(a).fp != (b).fp ? (a).fp < (b).fp : \
 	(a).is_skip != (b).is_skip ? (a).is_skip < (b).is_skip : \
 	(a).q != (b).q ? (a).q > (b).q : \
@@ -381,12 +386,12 @@ static void process_sites(thread_arg_t *a)
 						e->is_skip  = is_skip_for_dedup(pp, a->baseQ, a->trim_len, a->del_as_allele);
 						e->skip_dec = 0;
 					}
-				// 1) sort by tiebreak: first entry per fp run becomes the winner
+				// 1) sort by (file, fp) then tiebreak: first entry per (file, fp) run wins
 				ks_introsort(fp_entry, n_fp, pa.fp_ent);
-				uint64_t prev_fp = (uint64_t)-1;
 				for (int fi = 0; fi < n_fp; ++fi) {
-					if (pa.fp_ent[fi].fp != prev_fp) prev_fp = pa.fp_ent[fi].fp; // first per fp = keep
-					else pa.fp_ent[fi].skip_dec = 1;                              // rest = skip
+					const fp_entry_t *e = &pa.fp_ent[fi];
+					if (fi > 0 && e->fp == e[-1].fp && fp_file(*e) == fp_file(e[-1]))
+						pa.fp_ent[fi].skip_dec = 1; // not first in its (file, fp) run = skip
 				}
 				// 2) re-sort by (fp, slot) so the main pass can binary-search
 				ks_introsort(fp_lookup, n_fp, pa.fp_ent);
