@@ -13,6 +13,13 @@ BED-based `-b` approach for SNP-centric workflows.
 that span the same fragment are deduplicated so that each base is counted only
 once per fragment. Without this flag the overlapping portion is double-counted.
 
+**Zero-ALT sites (`-Z`, off by default):** `-c`, `-v` and `-y` write only sites
+where some read shows an ALT allele. With `-Z`, a site whose usable reads all show
+the REF base is written too (VCF ALT `.`, GT `0/0`, REF counts in AD/ADF/ADR), so
+"covered, no ALT" can be told apart from "not covered". Use it with `-x` or `-b`;
+without a site list it writes every covered position. Sites with no usable reads
+are still omitted. Without `-Z` the output is unchanged.
+
 **Site-level multithreading (`-t`):** The pileup over discrete target sites
 (`-x` or `-b`) can be split across multiple threads with `-t INT`. Because each
 thread independently processes a contiguous slice of sites, thread counts beyond
