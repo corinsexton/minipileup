@@ -92,15 +92,27 @@ static inline int is_proper_same_chrom(const bam_pileup1_t *p)
 	       !(f & BAM_FMUNMAP) && p->b->core.tid == p->b->core.mtid;
 }
 
+// Fragment key for -D: a 64-bit hash of the read name, shared by both mates of a
+// fragment and by no other fragment. Computed once per read when it enters the
+// pileup (see qname_hash_cd) and stored in the pileup client data.
 static inline uint64_t pair_fingerprint(const bam_pileup1_t *p)
 {
-	int32_t a = p->b->core.pos, b = p->b->core.mpos;
-	return a <= b ? (uint64_t)(uint32_t)a << 32 | (uint32_t)b
-	              : (uint64_t)(uint32_t)b << 32 | (uint32_t)a;
+	return (uint64_t)p->cd.i;
 }
 
-// Per-mate dedup record. -D groups reads by input file and pair fingerprint
-// (pos, mate_pos), and chooses one mate per fragment to keep at each pileup column.
+// bam_mplp_constructor callback: FNV-1a 64 of the query name, then a final mix.
+static int qname_hash_cd(void *data, const bam1_t *b, bam_pileup_cd *cd)
+{
+	(void)data;
+	const unsigned char *s = (const unsigned char*)bam_get_qname(b);
+	uint64_t h = 1469598103934665603ULL;
+	for (; *s; ++s) { h ^= *s; h *= 1099511628211ULL; }
+	h ^= h >> 33; h *= 0xff51afd7ed558ccdULL; h ^= h >> 33;
+	cd->i = (int64_t)h;
+	return 0;
+}
+
+// Per-mate dedup record. -D groups reads by input file and read name (hashed), and chooses one mate per fragment to keep at each pileup column.
 // The group key includes the input file (the high 32 bits of slot): reads from
 // different files are different molecules and must never be deduplicated against
 // each other, even when their fingerprints match. Tiebreaks (in order):
@@ -109,7 +121,7 @@ static inline uint64_t pair_fingerprint(const bam_pileup1_t *p)
 //   3) ALT-supporting wins over REF-supporting
 //   4) deterministic by slot
 typedef struct {
-	uint64_t fp;        // pair fingerprint = (pos, mpos), order-independent
+	uint64_t fp;        // fragment key = 64-bit hash of the read name
 	uint64_t slot;      // i<<32 | j — identifies the read in the main pass
 	uint8_t  q;         // base quality at this column
 	uint8_t  is_alt;    // 1 if read carries non-ref allele at this column
@@ -343,6 +355,7 @@ static void process_sites(thread_arg_t *a)
 			}
 		}
 		mplp = bam_mplp_init(n, read_bam, (void**)data);
+		if (a->dedup_overlap) bam_mplp_constructor(mplp, qname_hash_cd);
 		while (bam_mplp_auto(mplp, &tid, &pos, n_plp, plp) > 0) {
 			if (pos < site_beg || pos >= site_end) continue;
 			if (a->bed && !bed_overlap(a->bed, a->h->target_name[tid], pos, pos + 1)) continue;

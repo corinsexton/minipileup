@@ -3,8 +3,9 @@
 #
 # -D must pair up the two mates of one fragment *within one input file*.
 # Reads from different input files are different molecules, even when their
-# (pos, mate pos) fingerprints match, so they must never be deduplicated
-# against each other.
+# coordinates match, so they must never be deduplicated against each other.
+# Mates are matched by read name, so two different fragments with the same
+# coordinates in one file both count.
 #
 # Needs: samtools on PATH. Usage: tests/test_dedup_samples.sh [path/to/minipileup2]
 set -euo pipefail
@@ -108,6 +109,18 @@ check "same file twice counts one fragment per input" \
 # Case 7: threads give the same answer.
 check "-t 2 matches -t 1" \
       "$(counts -D -t 2 "$T/A.bam" "$T/B.bam")" "T;1,0;0,1"
+
+# Case 8: two different fragments in ONE sample with the same (pos, mate pos).
+# Both are ALT; they must count as two fragments. With the old (pos, mpos) key
+# they collided and only one read was counted.
+{ make_pair D fragX T T "$Q40" "$Q40"; make_pair D fragY T T "$Q40" "$Q40"; } | mk_bam D
+check "two fragments, same coordinates, one sample: both count" \
+      "$(counts -D "$T/D.bam")" "T;0,2"
+
+# Case 9: one fragment whose mates disagree: still one read, the higher-BQ mate (ALT).
+make_pair E fragZ "$REFBASE" T "$Q30" "$Q40" | mk_bam E
+check "mates disagree: one read, higher-BQ mate wins" \
+      "$(counts -D "$T/E.bam")" "T;0,1"
 
 echo "passed $PASS, failed $FAIL"
 [[ $FAIL -eq 0 ]]
